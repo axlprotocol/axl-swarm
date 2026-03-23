@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>AXL Swarm · Mini-Sophon</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0e14;color:#b0bec5;font-family:'JetBrains Mono','Fira Code',monospace;padding:20px;max-width:900px;margin:0 auto}
+h1{color:#00f0c8;font-size:14px;letter-spacing:3px;margin-bottom:4px}
+.sub{color:#37474f;font-size:10px;letter-spacing:2px;margin-bottom:20px}
+a{color:#00f0c8;text-decoration:none}a:hover{text-decoration:underline}
+.exp{background:#111820;border:1px solid #1a2332;border-radius:4px;padding:14px;margin-bottom:10px;cursor:pointer;transition:border-color 0.2s}
+.exp:hover{border-color:#00f0c8}
+.q{color:#78909c;font-size:11px;margin-bottom:10px}
+.row{display:flex;gap:20px;font-size:11px}
+.s{text-align:center}.s .v{font-size:16px;font-weight:700;display:block}
+.eng .v{color:#ff6b35}.axl .v{color:#00f088}.comp .v{color:#ffd700}
+.links{margin-top:8px;font-size:10px;color:#546e7a}
+.empty{color:#37474f;text-align:center;padding:40px;font-size:12px}
+.nav{margin-bottom:16px;font-size:11px;color:#546e7a}
+</style></head><body>
+<h1>◆ MINI-SOPHON</h1>
+<div class="sub">AXL SWARM EXPERIMENT VIEWER</div>
+<div class="nav"><a href="/">Home</a> · <a href="/live">Live Feed</a> · <a href="http://137.184.164.190:9000/monitor" style="color:#ffd700;font-weight:700">◉ MONITOR</a> · <a href="http://137.184.164.190:5173/" style="color:#ce93d8">3D Viz</a></div>
+<div id="token-bar" style="background:#111820;border:1px solid #1a2332;border-radius:4px;padding:8px 14px;margin-bottom:12px;display:flex;gap:20px;font-size:11px;align-items:center">
+  <span style="color:#546e7a">TOKENS:</span>
+  <span>ENG <span id="hm-etok" style="color:#ff6b35;font-weight:700">0</span></span>
+  <span>AXL <span id="hm-atok" style="color:#00f088;font-weight:700">0</span></span>
+  <span>TOTAL <span id="hm-ttok" style="color:#00f0c8;font-weight:700">0</span></span>
+  <span>COST <span id="hm-cost" style="color:#ffd700;font-weight:700">$0.00</span></span>
+  <span>COMPRESS <span id="hm-comp" style="color:#ffd700;font-weight:700">—</span></span>
+</div>
+<div style="margin-bottom:12px;display:flex;gap:8px;align-items:center">
+  <button onclick="wipeData()" style="background:rgba(255,82,82,0.1);color:#ff5252;border:1px solid rgba(255,82,82,0.2);padding:4px 12px;border-radius:2px;font-family:inherit;font-size:10px;cursor:pointer">WIPE &amp; RESET</button>
+  <span id="wipe-status" style="font-size:9px;color:#37474f"></span>
+</div>
+<div id="app"><div class="empty">Loading...</div></div>
+<script>
+async function load(){
+  const r=await fetch('/api/experiments');const d=await r.json();const el=document.getElementById('app');
+  if(!d.length){el.innerHTML='<div class="empty">No experiments. Run: axl-swarm run seed.md --compare</div>';return;}
+  el.innerHTML=d.map(e=>`<div class="exp" onclick="location='/experiment/${e.id}'">
+    <div style="color:#ffd700;font-size:12px;font-weight:700">${e.id}</div>
+    <div class="q">${e.question||''}</div>
+    <div class="row">
+      <div class="s eng"><span class="v">${e.english.posts}</span>eng posts</div>
+      <div class="s eng"><span class="v">${e.english.comments}</span>comments</div>
+      <div class="s eng"><span class="v">${Math.round(e.english.chars/1000)}K</span>chars</div>
+      <div class="s axl"><span class="v">${e.axl.posts}</span>axl posts</div>
+      <div class="s axl"><span class="v">${e.axl.comments}</span>comments</div>
+      <div class="s axl"><span class="v">${Math.round(e.axl.chars/1000)}K</span>chars</div>
+      <div class="s comp"><span class="v">${e.compression}x</span>compress</div>
+    </div>
+    <div class="links"><a href="/experiment/${e.id}">Replay</a> · <a href="/experiment/${e.id}/graph">Graph</a></div>
+  </div>`).join('');
+}
+load();
+
+async function loadTokens(){
+  try{
+    var r=await fetch('http://'+window.location.hostname+':9000/');
+    var d=await r.json();
+    document.getElementById('hm-etok').textContent=(d.english.input_tokens+d.english.output_tokens).toLocaleString();
+    document.getElementById('hm-atok').textContent=(d.axl.input_tokens+d.axl.output_tokens).toLocaleString();
+    document.getElementById('hm-ttok').textContent=d.combined.total_tokens.toLocaleString();
+    document.getElementById('hm-cost').textContent='$'+d.cost.total_usd.toFixed(2);
+    document.getElementById('hm-comp').textContent=d.compression_ratio>0?d.compression_ratio+'x':'—';
+  }catch(e){}
+}
+loadTokens();setInterval(loadTokens,5000);
+
+async function wipeData(){
+  document.getElementById('wipe-status').textContent='Wiping...';
+  try{
+    await fetch('http://137.184.164.190:9000/coordinator/cleanup',{method:'POST'});
+    document.getElementById('wipe-status').textContent='Done — coordinator reset, tokens zeroed, processes killed';
+    setTimeout(function(){document.getElementById('wipe-status').textContent='';},5000);
+  }catch(e){
+    document.getElementById('wipe-status').textContent='Error: '+e.message;
+  }
+}
+</script></body></html>

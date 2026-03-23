@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>AXL Swarm · Experiment Replay</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#0a0e14;color:#b0bec5;font-family:'JetBrains Mono','Fira Code',monospace;padding:0}
+.top{padding:16px 20px;background:rgba(0,240,200,0.03);border-bottom:1px solid rgba(0,240,200,0.08)}
+.nav{font-size:10px;color:#546e7a;margin-bottom:8px}
+.nav a{color:#00f0c8;text-decoration:none}
+h1{color:#ffd700;font-size:15px;letter-spacing:2px;margin-bottom:6px}
+.question{color:#78909c;font-size:12px;margin-bottom:12px}
+.cards{display:flex;gap:12px;flex-wrap:wrap}
+.card{background:#111820;border:1px solid #1a2332;border-radius:4px;padding:10px 14px;text-align:center;min-width:100px}
+.card .v{font-size:22px;font-weight:700;display:block}
+.card .l{font-size:8px;color:#546e7a;letter-spacing:1px}
+.eng .v{color:#ff6b35}.axl .v{color:#00f088}.gold .v{color:#ffd700}
+.tabs{display:flex;gap:0;margin-top:12px}
+.tab{padding:6px 16px;font-size:10px;cursor:pointer;border:1px solid #1a2332;border-bottom:none;background:#0a0e14;color:#546e7a;letter-spacing:1px}
+.tab.active{background:#111820;color:#00f0c8;border-color:rgba(0,240,200,0.15)}
+.timeline{padding:12px 20px;overflow-y:auto;height:calc(100vh - 220px)}
+.round-marker{text-align:center;padding:8px 0;margin:12px 0;border-top:1px solid #1a2332;color:#00f0c8;font-size:10px;letter-spacing:2px}
+.msg{margin-bottom:10px;padding:10px 14px;border-radius:4px;border-left:3px solid #1a2332;cursor:pointer;transition:background 0.15s}
+.msg:hover{background:rgba(255,255,255,0.03)}
+.msg.eng{border-left-color:#ff6b35}.msg.axl{border-left-color:#00f088}.msg.yld{border-left-color:#ffd700;background:rgba(255,215,0,0.04)}
+.msg .header{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.msg .agent-name{font-weight:700;font-size:11px}.msg.eng .agent-name{color:#ff6b35}.msg.axl .agent-name{color:#00f088}
+.msg .badge{font-size:8px;padding:2px 6px;border-radius:2px;letter-spacing:1px}
+.msg .badge.op{background:rgba(0,240,200,0.1);color:#00f0c8}
+.msg .badge.yld-badge{background:rgba(255,215,0,0.15);color:#ffd700}
+.msg .badge.con-badge{background:rgba(255,82,82,0.15);color:#ff5252}
+.msg .human{font-size:11px;line-height:1.6;color:#b0bec5;margin-bottom:4px}
+.msg .raw{display:none;font-size:9px;color:#00f088;padding:6px 8px;background:rgba(0,240,200,0.04);border-radius:2px;margin-top:6px;word-break:break-all;font-style:italic}
+.msg.expanded .raw{display:block}
+.msg .click-hint{font-size:8px;color:#263238;margin-top:2px}
+.compare{display:flex;gap:0}
+.compare .col{flex:1;padding:12px;overflow-y:auto;height:calc(100vh - 220px)}
+.compare .col:first-child{border-right:1px solid #1a2332}
+.compare .col-label{text-align:center;font-size:9px;letter-spacing:2px;margin-bottom:8px;padding:4px;position:sticky;top:0;background:#0a0e14;z-index:1}
+.beliefs-bar{padding:8px 20px;border-top:1px solid #1a2332;font-size:10px;background:#111820}
+.beliefs-bar strong{color:#ffd700}
+.hidden{display:none}
+</style></head><body>
+<div class="top">
+  <div class="nav"><a href="/">← All Experiments</a> · <a href="http://137.184.164.190:9000/monitor" style="color:#ffd700">◉ MONITOR</a> · <a href="http://137.184.164.190:5173/" style="color:#ce93d8">3D Viz</a> · <a href="/experiment/__EXP_ID__/graph">View Interaction Graph</a></div>
+  <h1 id="title">Loading...</h1>
+  <div class="question" id="question"></div>
+  <div class="cards" id="cards"></div>
+  <div class="tabs">
+    <div class="tab active" onclick="showView('timeline')">Timeline</div>
+    <div class="tab" onclick="showView('compare')">Side by Side</div>
+  </div>
+</div>
+<div id="timeline-view" class="timeline"></div>
+<div id="compare-view" class="compare hidden">
+  <div class="col"><div class="col-label eng" style="color:#ff6b35">ENGLISH</div><div id="eng-col"></div></div>
+  <div class="col"><div class="col-label axl" style="color:#00f088">AXL PROTOCOL</div><div id="axl-col"></div></div>
+</div>
+<div class="beliefs-bar" id="beliefs"></div>
+<script>
+var OP_NAMES={OBS:'observes',INF:'infers',CON:'disagrees',MRG:'synthesizes',SEK:'asks',YLD:'changes mind',PRD:'predicts'};
+var OP_LABELS={OBS:'OBSERVE',INF:'INFER',CON:'DISAGREE',MRG:'SYNTHESIZE',SEK:'ASK',YLD:'BELIEF CHANGE',PRD:'PREDICT'};
+var OP_BADGE={CON:'con-badge',YLD:'yld-badge'};
+var agentNames={};
+
+function showView(v){
+  document.querySelectorAll('.tab').forEach(function(t){t.classList.remove('active');});
+  event.target.classList.add('active');
+  document.getElementById('timeline-view').className=v==='timeline'?'timeline':'timeline hidden';
+  document.getElementById('compare-view').className=v==='compare'?'compare':'compare hidden';
+}
+
+function cleanName(raw){
+  if(!raw)return'Unknown';
+  return raw.replace(/_\d+$/,'').replace(/_/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase();});
+}
+
+function decodePacket(raw){
+  if(!raw||!raw.includes('|'))return null;
+  var fields=raw.split('|');var r={};
+  fields.forEach(function(f){
+    f=f.trim();
+    if(f.startsWith('\u03c0:')||f.startsWith('π:'))r.agent=f.replace(/^[π\u03c0]:/,'').split(':')[0];
+    else if(f.startsWith('T:'))r.timestamp=f;
+    else if(f.match(/^(OBS|INF|CON|MRG|SEK|YLD|PRD)\.\d+$/)){var p=f.split('.');r.op=p[0];r.conf=parseInt(p[1]);}
+    else if(f.startsWith('RE:'))r.relation=f.replace('RE:','');
+    else if(f.startsWith('←'))r.evidence=f.substring(1);
+    else if(f.startsWith('from:'))r.belief_change=f;
+    else if(f.match(/^(NOW|1H|4H|1D|1W|HISTORICAL)$/))r.temporal=f;
+    else if(f.match(/^[$@#!~^]/)){r.subject=r.subject?r.subject+', '+f:f;}
+    else if(!r.subject)r.subject=f;
+    else r.extra=(r.extra?r.extra+', ':'')+f;
+  });
+  return r;
+}
+
+function humanize(d){
+  if(!d||!d.op)return null;
+  var name=cleanName(d.agent||'');
+  var verb=OP_NAMES[d.op]||'states';
+  var subj=(d.subject||'').replace(/[$@#!~^]/g,'').replace(/_/g,' ');
+  var conf=d.conf||'?';
+  var parts=[name+' '+verb+' ('+conf+'% confident)'];
+  if(subj)parts.push('about '+subj);
+  if(d.relation){
+    var targets=d.relation.replace(/_\d+/g,'').replace(/_/g,' ').split('+').map(function(t){return t.trim();});
+    if(d.op==='CON')parts.push('— disagrees with '+targets.join(' and '));
+    else if(d.op==='MRG')parts.push('— combining views of '+targets.join(' and '));
+    else if(d.op==='YLD')parts.push('— influenced by '+targets.join(' and '));
+    else parts.push('(responding to '+targets.join(', ')+')');
+  }
+  if(d.evidence){var ev=d.evidence.replace(/[$@#!~^]/g,'').replace(/_/g,' ').replace(/\+/g,', ');parts.push('Based on: '+ev);}
+  if(d.belief_change){var bc=d.belief_change.replace('from:','').replace('→',' → ');parts.push('Changed position: '+bc);}
+  if(d.temporal&&d.temporal!=='NOW')parts.push('(timeframe: '+d.temporal+')');
+  return parts.join('. ');
+}
+
+function esc(s){return(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+
+function renderMsg(m, side){
+  var content=m.content||'';
+  var isPacket=content.includes('π:')||content.includes('\u03c0:');
+  var decoded=isPacket?decodePacket(content):null;
+  var human=decoded?humanize(decoded):null;
+  var agentId=m.user_id||m.agent_id||'?';
+  var agentRaw=agentNames[side+'_'+agentId]||'Agent '+agentId;
+  var agentDisplay=cleanName(agentRaw);
+  var type=m.post_id!==undefined&&m.comment_id!==undefined?'reply':'post';
+  var cls='msg '+side+(decoded&&decoded.op==='YLD'?' yld':'');
+  var badge='';
+  if(decoded&&decoded.op){
+    var bc=OP_BADGE[decoded.op]||'op';
+    badge='<span class="badge '+bc+'">'+OP_LABELS[decoded.op]+' '+((decoded.conf||'')+'%')+'</span>';
+  }
+  var html='<div class="'+cls+'" onclick="this.classList.toggle('expanded')">';
+  html+='<div class="header"><span class="agent-name">'+esc(agentDisplay)+' <span style="font-weight:400;font-size:9px;color:#37474f">['+type+']</span></span>'+badge+'</div>';
+  if(human){
+    html+='<div class="human">'+esc(human)+'</div>';
+    html+='<div class="raw">RAW: '+esc(content)+'</div>';
+    html+='<div class="click-hint">click to see raw packet</div>';
+  }else{
+    html+='<div class="human">'+esc(content.slice(0,500))+(content.length>500?'...':'')+'</div>';
+    if(content.length>500)html+='<div class="raw">'+esc(content)+'</div>';
+  }
+  html+='</div>';
+  return html;
+}
+
+async function load(){
+  var r=await fetch('/api/experiment/__EXP_ID__/slim');
+  if(!r.ok){document.getElementById('title').textContent='Experiment not found';return;}
+  var d=await r.json();
+  var eng=d.english||{};var axl=d.axl||{};
+  // Build agent name maps
+  (eng.users||[]).forEach(function(u){agentNames['english_'+u.user_id]=u.name;});
+  (axl.users||[]).forEach(function(u){agentNames['axl_'+u.user_id]=u.name;});
+  var ep=eng.posts||[];var ec=eng.comments||[];
+  var ap=axl.posts||[];var ac=axl.comments||[];
+  var engChars=0;ep.concat(ec).forEach(function(m){engChars+=(m.content||'').length;});
+  var axlChars=0;ap.concat(ac).forEach(function(m){axlChars+=(m.content||'').length;});
+  var comp=axlChars>0?(engChars/axlChars).toFixed(1):'—';
+  // Count ops
+  var ops={OBS:0,INF:0,CON:0,MRG:0,SEK:0,YLD:0,PRD:0};
+  ap.concat(ac).forEach(function(m){for(var op in ops){if((m.content||'').includes('|'+op+'.')){ops[op]++;break;}}});
+  document.getElementById('title').textContent='__EXP_ID__';
+  document.getElementById('question').textContent=d.seed||d.experiment||'';
+  document.getElementById('cards').innerHTML=
+    '<div class="card eng"><span class="v">'+ep.length+'</span><span class="l">ENG POSTS</span></div>'+
+    '<div class="card eng"><span class="v">'+ec.length+'</span><span class="l">ENG COMMENTS</span></div>'+
+    '<div class="card eng"><span class="v">'+Math.round(engChars/1000)+'K</span><span class="l">ENG CHARS</span></div>'+
+    '<div class="card axl"><span class="v">'+ap.length+'</span><span class="l">AXL POSTS</span></div>'+
+    '<div class="card axl"><span class="v">'+ac.length+'</span><span class="l">AXL COMMENTS</span></div>'+
+    '<div class="card axl"><span class="v">'+Math.round(axlChars/1000)+'K</span><span class="l">AXL CHARS</span></div>'+
+    '<div class="card gold"><span class="v">'+comp+'x</span><span class="l">COMPRESSION</span></div>'+
+    '<div class="card gold"><span class="v">'+ops.YLD+'</span><span class="l">BELIEF CHANGES</span></div>';
+  // Build unified timeline
+  var allMsgs=[];
+  ep.forEach(function(p){allMsgs.push({...p,side:'english',type:'post',ts:p.created_at||''});});
+  ec.forEach(function(c){allMsgs.push({...c,side:'english',type:'comment',ts:c.created_at||''});});
+  ap.forEach(function(p){allMsgs.push({...p,side:'axl',type:'post',ts:p.created_at||''});});
+  ac.forEach(function(c){allMsgs.push({...c,side:'axl',type:'comment',ts:c.created_at||''});});
+  allMsgs.sort(function(a,b){return(a.ts||'').localeCompare(b.ts||'');});
+  // Render timeline
+  var tl=document.getElementById('timeline-view');
+  var html='';var lastRound=-1;
+  allMsgs.forEach(function(m){
+    var round=m.round||0;
+    if(round!==lastRound){html+='<div class="round-marker">ROUND '+(round+1)+'</div>';lastRound=round;}
+    html+=renderMsg(m,m.side);
+  });
+  tl.innerHTML=html;
+  // Render side-by-side
+  var engCol=document.getElementById('eng-col');
+  var axlCol=document.getElementById('axl-col');
+  var engHtml='';var axlHtml='';
+  ep.concat(ec).sort(function(a,b){return(a.created_at||'').localeCompare(b.created_at||'');}).forEach(function(m){engHtml+=renderMsg(m,'english');});
+  ap.concat(ac).sort(function(a,b){return(a.created_at||'').localeCompare(b.created_at||'');}).forEach(function(m){axlHtml+=renderMsg(m,'axl');});
+  engCol.innerHTML=engHtml;axlCol.innerHTML=axlHtml;
+  // Beliefs
+  var ylds=[];
+  ap.concat(ac).forEach(function(m){
+    if((m.content||'').includes('|YLD.')){
+      var dd=decodePacket(m.content);
+      if(dd)ylds.push(cleanName(dd.agent)+': '+(dd.belief_change||'changed position'));
+    }
+  });
+  document.getElementById('beliefs').innerHTML=ylds.length?'<strong>Belief Changes: </strong>'+ylds.join(' · '):'No agents changed their minds during this experiment.';
+}
+load();
+</script></body></html>
