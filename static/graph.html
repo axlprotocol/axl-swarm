@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Experiment exp_007 — Agent Graph</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0a0e14;
+      color: #c9d1d9;
+      font-family: 'JetBrains Mono', 'Fira Mono', 'Courier New', monospace;
+      font-size: 11px;
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    #graph-container {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #graph-svg {
+      display: block;
+      cursor: default;
+    }
+
+    /* ── RIGHT PANEL ─────────────────────────────────── */
+    #panel {
+      width: 0;
+      min-width: 0;
+      background: #111820;
+      border-left: 1px solid #1e2a38;
+      overflow: hidden;
+      transition: width 0.25s ease, min-width 0.25s ease;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #panel.open {
+      width: 380px;
+      min-width: 380px;
+    }
+
+    #panel-header {
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid #1e2a38;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    #panel-title {
+      font-size: 12px;
+      font-weight: bold;
+      color: #e6edf3;
+      letter-spacing: 0.04em;
+    }
+
+    #panel-close {
+      background: none;
+      border: none;
+      color: #8b949e;
+      font-size: 16px;
+      cursor: pointer;
+      padding: 2px 6px;
+      border-radius: 4px;
+      line-height: 1;
+    }
+    #panel-close:hover { background: #1e2a38; color: #e6edf3; }
+
+    #panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 14px;
+    }
+
+    /* scrollbar */
+    #panel-body::-webkit-scrollbar { width: 6px; }
+    #panel-body::-webkit-scrollbar-track { background: #111820; }
+    #panel-body::-webkit-scrollbar-thumb { background: #2a3a4a; border-radius: 3px; }
+
+    .section-label {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #8b949e;
+      margin: 14px 0 6px;
+      padding-bottom: 4px;
+      border-bottom: 1px solid #1e2a38;
+    }
+    .section-label:first-child { margin-top: 0; }
+
+    /* ── MESSAGE CARD ────────────────────────────────── */
+    .msg-card {
+      background: #0d1520;
+      border: 1px solid #1e2a38;
+      border-radius: 5px;
+      margin-bottom: 6px;
+      overflow: hidden;
+    }
+
+    .msg-header {
+      padding: 7px 10px 5px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .msg-header:hover { background: #141f2e; }
+
+    .msg-agent {
+      font-size: 10px;
+      font-weight: bold;
+      margin-bottom: 3px;
+    }
+    .msg-agent.axl  { color: #00f088; }
+    .msg-agent.eng  { color: #ff6b35; }
+
+    .msg-summary {
+      font-size: 11px;
+      color: #c9d1d9;
+      line-height: 1.45;
+    }
+
+    .msg-decoded {
+      font-size: 10.5px;
+      color: #00f088;
+      background: #0a1a10;
+      padding: 6px 10px;
+      border-top: 1px solid #1a3a28;
+      line-height: 1.5;
+    }
+
+    .msg-raw {
+      font-size: 10px;
+      color: #8b949e;
+      background: #0d1017;
+      padding: 6px 10px;
+      border-top: 1px solid #1e2a38;
+      word-break: break-all;
+      white-space: pre-wrap;
+      display: none;
+    }
+    .msg-raw.visible { display: block; }
+
+    .msg-tag {
+      display: inline-block;
+      font-size: 9px;
+      padding: 1px 5px;
+      border-radius: 3px;
+      margin-right: 5px;
+      vertical-align: middle;
+    }
+    .tag-axl  { background: #0a3020; color: #00f088; border: 1px solid #00f04840; }
+    .tag-inbound  { background: #1a1a30; color: #9090ff; border: 1px solid #4040ff40; }
+    .tag-outbound { background: #2a1a10; color: #ff9060; border: 1px solid #ff600040; }
+
+    .empty-note {
+      color: #8b949e;
+      font-size: 10px;
+      padding: 8px 0;
+      font-style: italic;
+    }
+
+    /* ── TOOLTIP ─────────────────────────────────────── */
+    #tooltip {
+      position: fixed;
+      background: #1a2535;
+      border: 1px solid #2a3a50;
+      border-radius: 5px;
+      padding: 7px 10px;
+      font-size: 10px;
+      color: #c9d1d9;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.15s;
+      z-index: 100;
+      max-width: 220px;
+      line-height: 1.5;
+    }
+
+    /* ── LEGEND ──────────────────────────────────────── */
+    #legend {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      background: #111820cc;
+      border: 1px solid #1e2a38;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 10px;
+    }
+
+    .legend-title {
+      color: #8b949e;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      margin-bottom: 6px;
+      font-size: 9px;
+    }
+
+    .legend-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 3px;
+    }
+
+    .legend-swatch {
+      width: 24px;
+      height: 3px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    #loading {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #0a0e14;
+      color: #8b949e;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      z-index: 50;
+    }
+
+    #error-msg {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: #0a0e14;
+      color: #ff5252;
+      font-size: 12px;
+      z-index: 50;
+      flex-direction: column;
+      gap: 8px;
+      padding: 20px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+<div id="graph-container">
+  <svg id="graph-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+  <div id="loading">Loading experiment data…</div>
+  <div id="error-msg"></div>
+  <div id="legend" style="display:none">
+    <div class="legend-title">Edge Types</div>
+    <div class="legend-row"><div class="legend-swatch" style="background:#00f088"></div><span>INF — Infer</span></div>
+    <div class="legend-row"><div class="legend-swatch" style="background:#ff5252"></div><span>CON — Contradict</span></div>
+    <div class="legend-row"><div class="legend-swatch" style="background:#4fc3f7"></div><span>MRG — Merge</span></div>
+    <div class="legend-row"><div class="legend-swatch" style="background:#ffd700"></div><span>YLD — Yield</span></div>
+    <div class="legend-row"><div class="legend-swatch" style="background:#ce93d8"></div><span>PRD — Predict</span></div>
+    <div class="legend-row"><div class="legend-swatch" style="background:#ffc107"></div><span>SEK — Seek</span></div>
+    <div style="margin-top:8px" class="legend-title">Nodes</div>
+    <div class="legend-row"><div class="legend-dot" style="background:#ff6b35"></div><span>English side</span></div>
+    <div class="legend-row"><div class="legend-dot" style="background:#00f088"></div><span>AXL side</span></div>
+  </div>
+</div>
+
+<div id="panel">
+  <div id="panel-header">
+    <span id="panel-title">Select a node or edge</span>
+    <button id="panel-close">✕</button>
+  </div>
+  <div id="panel-body"></div>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+//  CONSTANTS
+// ═══════════════════════════════════════════════════════════
+
+const EDGE_COLORS = {
+  INF: '#00f088',
+  CON: '#ff5252',
+  MRG: '#4fc3f7',
+  YLD: '#ffd700',
+  PRD: '#ce93d8',
+  SEK: '#ffc107',
+  other: '#546e7a'
+};
+
+const NODE_COLOR_ENG = '#ff6b35';
+const NODE_COLOR_AXL = '#00f088';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// ═══════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════
+
+let slimData = null;       // /api/experiment/exp_007/slim
+let interData = null;      // /api/experiment/exp_007/interactions
+let nodePositions = {};    // agentId → {x, y}
+let svgW = 0, svgH = 0;
+
+// ═══════════════════════════════════════════════════════════
+//  UTILITIES
+// ═══════════════════════════════════════════════════════════
+
+/** Strip trailing _NNN, replace _ with space, title-case */
+function cleanName(raw) {
+  if (!raw) return '';
+  return raw
+    .replace(/_\d+$/, '')      // remove trailing _586 etc.
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, c => c.toUpperCase());
+}
+
+/** Clamp a value between min and max */
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+/** Map a value in [a,b] to [c,d] */
+function mapRange(v, a, b, c, d) {
+  if (b === a) return (c + d) / 2;
+  return c + (v - a) / (b - a) * (d - c);
+}
+
+// ═══════════════════════════════════════════════════════════
+//  AXL PACKET DECODER
+// ═══════════════════════════════════════════════════════════
+
+/**
+ * Parse a packet like:
+ *   π:drsantos_586|INF.78|#CA125_elevation|←#endometriosis_pattern+#mass_characteristics|~differential_diagnosis|NOW
+ *
+ * Returns a human-readable string, or null if not an AXL packet.
+ */
+function decodeAxlPacket(text) {
+  if (!text || !text.includes('π:')) return null;
+
+  // Extract from first π: occurrence
+  const start = text.indexOf('π:');
+  const packetStr = text.slice(start + 2).split(/\s/)[0]; // up to first whitespace
+  const parts = packetStr.split('|');
+
+  if (parts.length < 2) return null;
+
+  const agentRaw = parts[0];
+  const agentName = cleanName(agentRaw);
+
+  // Parse op.confidence e.g. "INF.78" or "CON" or "MRG.90"
+  const opPart = parts[1] || '';
+  const opMatch = opPart.match(/^([A-Z]+)\.?(\d+)?$/);
+  if (!opMatch) return null;
+
+  const opCode = opMatch[1];
+  const conf = opMatch[2] ? parseInt(opMatch[2], 10) : null;
+
+  const opNames = {
+    INF: 'infers',
+    CON: 'contradicts',
+    MRG: 'merges',
+    YLD: 'yields to',
+    PRD: 'predicts',
+    SEK: 'seeks',
+  };
+  const opWord = opNames[opCode] || opCode.toLowerCase();
+
+  // Remaining parts: subject, basis (← ...), implication (~ ...), timeframe
+  let subject = '', basis = '', implication = '', timeframe = '';
+
+  for (let i = 2; i < parts.length; i++) {
+    const p = parts[i];
+    if (!p) continue;
+    if (p.startsWith('←') || p.startsWith('<-')) {
+      // Basis: strip leading arrow, split by +
+      basis = p.replace(/^←|^<-/, '').replace(/#/g, '').replace(/\+/g, ' + ').replace(/_/g, ' ');
+    } else if (p.startsWith('~')) {
+      implication = p.slice(1).replace(/#/g, '').replace(/_/g, ' ');
+    } else if (/^(NOW|PAST|FUTURE|SOON|LATER)$/.test(p)) {
+      timeframe = p;
+    } else if (p.startsWith('#')) {
+      subject = p.slice(1).replace(/_/g, ' ');
+    } else {
+      // Could be additional context
+      if (!subject) subject = p.replace(/#/g, '').replace(/_/g, ' ');
+    }
+  }
+
+  let sentence = `${agentName} ${opWord}`;
+  if (conf !== null) sentence += ` (${conf}% confident)`;
+  if (subject) sentence += ` about ${subject}`;
+  if (basis) sentence += `, based on ${basis}`;
+  if (implication) sentence += ` → ${implication}`;
+  if (timeframe) sentence += `. Timeframe: ${timeframe}`;
+
+  return sentence;
+}
+
+/** Check whether a message body contains an AXL packet */
+function hasAxl(text) {
+  return text && text.includes('π:');
+}
+
+// ═══════════════════════════════════════════════════════════
+//  SVG HELPERS
+// ═══════════════════════════════════════════════════════════
+
+function svgEl(tag, attrs) {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    el.setAttribute(k, v);
+  }
+  return el;
+}
+
+/**
+ * Quadratic bezier path between two points.
+ * Control point is offset perpendicular to the midpoint so edges
+ * between the same pair of nodes don't overlap.
+ */
+function curvePath(x1, y1, x2, y2, curvature) {
+  const mx = (x1 + x2) / 2;
+  const my = (y1 + y2) / 2;
+  // Perpendicular offset
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const len = Math.sqrt(dx * dx + dy * dy) || 1;
+  const nx = -dy / len;
+  const ny =  dx / len;
+  const c = curvature || 30;
+  const cpx = mx + nx * c;
+  const cpy = my + ny * c;
+  return `M ${x1} ${y1} Q ${cpx} ${cpy} ${x2} ${y2}`;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  DATA FETCH
+// ═══════════════════════════════════════════════════════════
+
+async function fetchData() {
+  const [slimResp, interResp] = await Promise.all([
+    fetch('/api/experiment/exp_007/slim'),
+    fetch('/api/experiment/exp_007/interactions')
+  ]);
+
+  if (!slimResp.ok) throw new Error(`/slim returned ${slimResp.status}`);
+  if (!interResp.ok) throw new Error(`/interactions returned ${interResp.status}`);
+
+  slimData  = await slimResp.json();
+  interData = await interResp.json();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  GRAPH RENDERING
+// ═══════════════════════════════════════════════════════════
+
+function renderGraph() {
+  const container = document.getElementById('graph-container');
+  const svg = document.getElementById('graph-svg');
+
+  // Set SVG dimensions to match container
+  svgW = container.clientWidth;
+  svgH = container.clientHeight;
+  svg.setAttribute('width',  svgW);
+  svg.setAttribute('height', svgH);
+  svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+
+  // Clear existing content
+  while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+  const agents = interData.agents || [];
+  const edges  = interData.edges  || [];
+
+  if (agents.length === 0) {
+    const txt = svgEl('text', { x: svgW/2, y: svgH/2, fill: '#8b949e',
+      'text-anchor': 'middle', 'font-family': 'JetBrains Mono, monospace',
+      'font-size': '13' });
+    txt.textContent = 'No agents found';
+    svg.appendChild(txt);
+    return;
+  }
+
+  // ── Compute node radii from message count ──────────────
+  const msgCounts = agents.map(a => (a.posts || 0) + (a.comments || 0));
+  const maxMsgs = Math.max(...msgCounts, 1);
+  const minMsgs = Math.min(...msgCounts, 0);
+
+  // ── Place agents on a circle ───────────────────────────
+  const cx = svgW / 2;
+  const cy = svgH / 2;
+  // Leave margin for labels (approx 80px) and node radius (max 25px)
+  const radius = Math.min(svgW, svgH) / 2 - 100;
+
+  agents.forEach((agent, i) => {
+    // Start at top (-π/2) and go clockwise
+    const angle = (2 * Math.PI * i / agents.length) - Math.PI / 2;
+    const x = cx + radius * Math.cos(angle);
+    const y = cy + radius * Math.sin(angle);
+    nodePositions[agent.id] = { x, y, angle };
+  });
+
+  // ── Edge layer (draw first so nodes sit on top) ────────
+  const edgeGroup = svgEl('g', { id: 'edges' });
+
+  // Count edges per node-pair to offset parallel edges
+  const pairCounts = {};
+  edges.forEach(e => {
+    const key = [e.source, e.target].sort().join('__');
+    pairCounts[key] = (pairCounts[key] || 0) + 1;
+  });
+  const pairIndex = {};
+
+  // Compute edge weight range for thickness mapping
+  const weights = edges.map(e => e.weight || 1);
+  const maxW = Math.max(...weights, 1);
+  const minW = Math.min(...weights, 1);
+
+  edges.forEach((edge) => {
+    const srcPos = nodePositions[edge.source];
+    const tgtPos = nodePositions[edge.target];
+    if (!srcPos || !tgtPos) return;
+
+    const color = EDGE_COLORS[edge.type] || EDGE_COLORS.other;
+    const thickness = mapRange(edge.weight || 1, minW, maxW, 1.5, 5);
+
+    // Offset parallel edges
+    const key = [edge.source, edge.target].sort().join('__');
+    pairIndex[key] = (pairIndex[key] || 0);
+    const pairOffset = (pairIndex[key] - (pairCounts[key] - 1) / 2) * 18;
+    pairIndex[key]++;
+
+    // Self-loop: skip (or draw a small arc above the node)
+    if (edge.source === edge.target) return;
+
+    const d = curvePath(srcPos.x, srcPos.y, tgtPos.x, tgtPos.y,
+                        30 + pairOffset);
+
+    const path = svgEl('path', {
+      d,
+      stroke: color,
+      'stroke-width': thickness,
+      fill: 'none',
+      opacity: '0.65',
+      'stroke-linecap': 'round',
+      cursor: 'pointer',
+    });
+
+    // Store edge data on element for click handler
+    path._edgeData = edge;
+
+    path.addEventListener('mouseenter', (evt) => showTooltip(evt, edgeTooltip(edge)));
+    path.addEventListener('mousemove',  moveTooltip);
+    path.addEventListener('mouseleave', hideTooltip);
+    path.addEventListener('click', () => openEdgePanel(edge));
+
+    edgeGroup.appendChild(path);
+  });
+
+  svg.appendChild(edgeGroup);
+
+  // ── Node layer ─────────────────────────────────────────
+  const nodeGroup = svgEl('g', { id: 'nodes' });
+
+  agents.forEach((agent, i) => {
+    const pos = nodePositions[agent.id];
+    const msgs = msgCounts[i];
+    const nodeR = Math.round(mapRange(msgs, minMsgs, maxMsgs, 10, 25));
+    const color = (agent.side === 'axl') ? NODE_COLOR_AXL : NODE_COLOR_ENG;
+
+    const angle = pos.angle;
+
+    // Group for this node
+    const g = svgEl('g', { cursor: 'pointer' });
+
+    // Outer glow ring
+    const glow = svgEl('circle', {
+      cx: pos.x, cy: pos.y, r: nodeR + 4,
+      fill: 'none',
+      stroke: color,
+      'stroke-width': '1',
+      opacity: '0.25',
+    });
+    g.appendChild(glow);
+
+    // Main circle
+    const circle = svgEl('circle', {
+      cx: pos.x, cy: pos.y, r: nodeR,
+      fill: color,
+      opacity: '0.9',
+      stroke: '#0a0e14',
+      'stroke-width': '2',
+    });
+    g.appendChild(circle);
+
+    // Label: position outside the circle, away from center
+    // Determine which quadrant to offset label
+    const labelR = nodeR + 8;
+    const lx = pos.x + labelR * Math.cos(angle);
+    const ly = pos.y + labelR * Math.sin(angle);
+
+    // Anchor based on angle quadrant
+    let anchor = 'middle';
+    let dx = 0, dy = 0;
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    if (Math.abs(cosA) > 0.3) {
+      anchor = cosA > 0 ? 'start' : 'end';
+      dx = cosA > 0 ? nodeR + 6 : -(nodeR + 6);
+    }
+    // Vertical offset for top/bottom nodes
+    if (Math.abs(sinA) > 0.7) {
+      dy = sinA > 0 ? nodeR + 13 : -(nodeR + 6);
+      anchor = 'middle';
+      dx = 0;
+    }
+
+    const label = svgEl('text', {
+      x: pos.x + dx,
+      y: pos.y + dy + (dy === 0 ? 4 : 0), // baseline tweak
+      fill: '#c9d1d9',
+      'font-family': 'JetBrains Mono, monospace',
+      'font-size': '10',
+      'text-anchor': anchor,
+      'pointer-events': 'none',
+    });
+    label.textContent = cleanName(agent.name || agent.id);
+    g.appendChild(label);
+
+    // Message count badge
+    if (msgs > 0) {
+      const badge = svgEl('text', {
+        x: pos.x,
+        y: pos.y + 4,
+        fill: '#0a0e14',
+        'font-family': 'JetBrains Mono, monospace',
+        'font-size': '9',
+        'font-weight': 'bold',
+        'text-anchor': 'middle',
+        'pointer-events': 'none',
+      });
+      badge.textContent = msgs > 99 ? '99+' : msgs;
+      g.appendChild(badge);
+    }
+
+    g.addEventListener('mouseenter', (evt) => showTooltip(evt, nodeTooltip(agent, msgs)));
+    g.addEventListener('mousemove',  moveTooltip);
+    g.addEventListener('mouseleave', hideTooltip);
+    g.addEventListener('click', () => openNodePanel(agent));
+
+    nodeGroup.appendChild(g);
+  });
+
+  svg.appendChild(nodeGroup);
+
+  // Show legend
+  document.getElementById('legend').style.display = 'block';
+}
+
+// ═══════════════════════════════════════════════════════════
+//  TOOLTIP
+// ═══════════════════════════════════════════════════════════
+
+const tooltip = document.getElementById('tooltip');
+
+function showTooltip(evt, html) {
+  tooltip.innerHTML = html;
+  tooltip.style.opacity = '1';
+  moveTooltip(evt);
+}
+
+function moveTooltip(evt) {
+  const x = evt.clientX + 14;
+  const y = evt.clientY - 10;
+  tooltip.style.left = Math.min(x, window.innerWidth - 230) + 'px';
+  tooltip.style.top  = y + 'px';
+}
+
+function hideTooltip() {
+  tooltip.style.opacity = '0';
+}
+
+function nodeTooltip(agent, msgs) {
+  const side = agent.side === 'axl' ? '<span style="color:#00f088">AXL</span>'
+                                     : '<span style="color:#ff6b35">English</span>';
+  return `<strong>${cleanName(agent.name || agent.id)}</strong><br>
+Side: ${side}<br>
+Posts: ${agent.posts || 0} &nbsp; Comments: ${agent.comments || 0}<br>
+Total messages: <strong>${msgs}</strong>`;
+}
+
+function edgeTooltip(edge) {
+  const color = EDGE_COLORS[edge.type] || EDGE_COLORS.other;
+  return `<span style="color:${color}"><strong>${edge.type || '?'}</strong></span>
+&nbsp; ${cleanName(edge.source)} → ${cleanName(edge.target)}<br>
+Weight: ${edge.weight || 1} &nbsp; Side: ${edge.side || '—'}`;
+}
+
+// ═══════════════════════════════════════════════════════════
+//  PANEL LOGIC
+// ═══════════════════════════════════════════════════════════
+
+const panel      = document.getElementById('panel');
+const panelTitle = document.getElementById('panel-title');
+const panelBody  = document.getElementById('panel-body');
+
+document.getElementById('panel-close').addEventListener('click', closePanel);
+
+function openPanel() {
+  panel.classList.add('open');
+  // Resize graph after transition
+  setTimeout(renderGraph, 280);
+}
+
+function closePanel() {
+  panel.classList.remove('open');
+  setTimeout(renderGraph, 280);
+}
+
+/**
+ * Collect messages for an agent from slimData.
+ * Returns {inbound: [], outbound: []} where each item is {agentId, body, side}.
+ *
+ * "outbound" = messages authored by this agent.
+ * "inbound"  = messages that mention this agent's id or cleaned name.
+ */
+function collectAgentMessages(agent) {
+  const outbound = [];
+  const inbound  = [];
+
+  const agentId = agent.id || '';
+  const agentName = cleanName(agentId).toLowerCase();
+
+  // Walk all sides (english, axl)
+  for (const [sideName, sideData] of Object.entries(slimData || {})) {
+    for (const [contentType, items] of Object.entries(sideData || {})) {
+      if (!Array.isArray(items)) continue;
+      items.forEach(item => {
+        const body = item.body || item.content || item.text || '';
+        const authorId = item.author_id || item.author || item.user || '';
+        const isAuthor = authorId === agentId ||
+                         cleanName(authorId).toLowerCase() === agentName;
+
+        if (isAuthor) {
+          outbound.push({ agentId, body, side: sideName, type: contentType });
+        } else {
+          // Check if this message mentions the agent
+          const bodyLower = body.toLowerCase();
+          if (bodyLower.includes(agentId.toLowerCase()) ||
+              bodyLower.includes(agentName)) {
+            const mentionAgent = authorId || 'unknown';
+            inbound.push({ agentId: mentionAgent, body, side: sideName, type: contentType });
+          }
+        }
+      });
+    }
+  }
+
+  return { inbound, outbound };
+}
+
+/**
+ * Collect conversation thread between two agents.
+ * Returns messages from either agent that reference the other.
+ */
+function collectEdgeThread(edge) {
+  const srcId = edge.source || '';
+  const tgtId = edge.target || '';
+  const srcName = cleanName(srcId).toLowerCase();
+  const tgtName = cleanName(tgtId).toLowerCase();
+  const thread = [];
+
+  for (const [sideName, sideData] of Object.entries(slimData || {})) {
+    for (const [contentType, items] of Object.entries(sideData || {})) {
+      if (!Array.isArray(items)) continue;
+      items.forEach(item => {
+        const body = item.body || item.content || item.text || '';
+        const authorId = item.author_id || item.author || item.user || '';
+        const authorClean = cleanName(authorId).toLowerCase();
+        const bodyLower = body.toLowerCase();
+
+        const bySrc = authorId === srcId || authorClean === srcName;
+        const byTgt = authorId === tgtId || authorClean === tgtName;
+        const mentionsSrc = bodyLower.includes(srcId.toLowerCase()) || bodyLower.includes(srcName);
+        const mentionsTgt = bodyLower.includes(tgtId.toLowerCase()) || bodyLower.includes(tgtName);
+
+        // Include if authored by one and mentions the other, or authored by either
+        if ((bySrc && mentionsTgt) || (byTgt && mentionsSrc) || bySrc || byTgt) {
+          thread.push({ agentId: authorId, body, side: sideName, type: contentType });
+        }
+      });
+    }
+  }
+
+  // Deduplicate by body content
+  const seen = new Set();
+  return thread.filter(m => {
+    if (seen.has(m.body)) return false;
+    seen.add(m.body);
+    return true;
+  });
+}
+
+/** Build a message card DOM element */
+function buildMsgCard(msg, direction) {
+  const card = document.createElement('div');
+  card.className = 'msg-card';
+
+  const header = document.createElement('div');
+  header.className = 'msg-header';
+
+  // Agent line
+  const agentLine = document.createElement('div');
+  agentLine.className = 'msg-agent ' + (msg.side === 'axl' ? 'axl' : 'eng');
+
+  // Direction tag
+  if (direction) {
+    const tag = document.createElement('span');
+    tag.className = 'msg-tag tag-' + direction;
+    tag.textContent = direction.toUpperCase();
+    agentLine.appendChild(tag);
+  }
+
+  // AXL tag
+  if (hasAxl(msg.body)) {
+    const axlTag = document.createElement('span');
+    axlTag.className = 'msg-tag tag-axl';
+    axlTag.textContent = 'AXL';
+    agentLine.appendChild(axlTag);
+  }
+
+  agentLine.appendChild(document.createTextNode(cleanName(msg.agentId)));
+  header.appendChild(agentLine);
+
+  // Summary (truncated body or decoded)
+  const summary = document.createElement('div');
+  summary.className = 'msg-summary';
+  const body = msg.body || '';
+  // Show first 120 chars as preview
+  summary.textContent = body.length > 120 ? body.slice(0, 120) + '…' : body;
+  header.appendChild(summary);
+
+  card.appendChild(header);
+
+  // Decoded AXL view (if applicable)
+  let decodedEl = null;
+  if (hasAxl(body)) {
+    decodedEl = document.createElement('div');
+    decodedEl.className = 'msg-decoded';
+    decodedEl.textContent = decodeAxlPacket(body) || '(decode failed)';
+    card.appendChild(decodedEl);
+  }
+
+  // Raw text (hidden until clicked)
+  const rawEl = document.createElement('div');
+  rawEl.className = 'msg-raw';
+  rawEl.textContent = body;
+  card.appendChild(rawEl);
+
+  // Toggle raw on header click
+  header.addEventListener('click', () => {
+    rawEl.classList.toggle('visible');
+  });
+
+  return card;
+}
+
+function openNodePanel(agent) {
+  panelTitle.textContent = cleanName(agent.name || agent.id);
+  panelBody.innerHTML = '';
+
+  const { inbound, outbound } = collectAgentMessages(agent);
+
+  // OUTBOUND section
+  const outLabel = document.createElement('div');
+  outLabel.className = 'section-label';
+  outLabel.textContent = `Outbound — ${outbound.length} message${outbound.length !== 1 ? 's' : ''}`;
+  panelBody.appendChild(outLabel);
+
+  if (outbound.length === 0) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = 'No outbound messages found.';
+    panelBody.appendChild(note);
+  } else {
+    outbound.forEach(m => panelBody.appendChild(buildMsgCard(m, 'outbound')));
+  }
+
+  // INBOUND section
+  const inLabel = document.createElement('div');
+  inLabel.className = 'section-label';
+  inLabel.textContent = `Inbound — ${inbound.length} mention${inbound.length !== 1 ? 's' : ''}`;
+  panelBody.appendChild(inLabel);
+
+  if (inbound.length === 0) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = 'No inbound mentions found.';
+    panelBody.appendChild(note);
+  } else {
+    inbound.forEach(m => panelBody.appendChild(buildMsgCard(m, 'inbound')));
+  }
+
+  openPanel();
+}
+
+function openEdgePanel(edge) {
+  const srcName = cleanName(edge.source);
+  const tgtName = cleanName(edge.target);
+  const color = EDGE_COLORS[edge.type] || EDGE_COLORS.other;
+  panelTitle.textContent = `${srcName} → ${tgtName}`;
+  panelBody.innerHTML = '';
+
+  // Edge type badge
+  const badge = document.createElement('div');
+  badge.style.cssText = `display:inline-block;padding:3px 8px;border-radius:4px;
+    background:#1a2530;color:${color};border:1px solid ${color}40;
+    font-size:10px;margin-bottom:10px;`;
+  badge.textContent = `${edge.type || '?'} · weight ${edge.weight || 1} · ${edge.side || 'unknown'} side`;
+  panelBody.appendChild(badge);
+
+  const thread = collectEdgeThread(edge);
+
+  const threadLabel = document.createElement('div');
+  threadLabel.className = 'section-label';
+  threadLabel.textContent = `Thread — ${thread.length} message${thread.length !== 1 ? 's' : ''}`;
+  panelBody.appendChild(threadLabel);
+
+  if (thread.length === 0) {
+    const note = document.createElement('div');
+    note.className = 'empty-note';
+    note.textContent = 'No messages found for this edge.';
+    panelBody.appendChild(note);
+  } else {
+    thread.forEach(m => panelBody.appendChild(buildMsgCard(m, null)));
+  }
+
+  openPanel();
+}
+
+// ═══════════════════════════════════════════════════════════
+//  RESIZE HANDLER
+// ═══════════════════════════════════════════════════════════
+
+let resizeTimer = null;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(renderGraph, 150);
+});
+
+// ═══════════════════════════════════════════════════════════
+//  ENTRY POINT
+// ═══════════════════════════════════════════════════════════
+
+window.addEventListener('load', async () => {
+  const loading  = document.getElementById('loading');
+  const errorDiv = document.getElementById('error-msg');
+
+  try {
+    await fetchData();
+    loading.style.display = 'none';
+    renderGraph();
+  } catch (err) {
+    loading.style.display = 'none';
+    errorDiv.style.display = 'flex';
+    errorDiv.innerHTML = `<strong>Failed to load experiment data</strong><br>
+      <span style="color:#8b949e;font-size:10px">${err.message}</span><br><br>
+      <span style="color:#546e7a;font-size:10px">
+        Make sure the API server is running and serving:<br>
+        /api/experiment/exp_007/slim<br>
+        /api/experiment/exp_007/interactions
+      </span>`;
+  }
+});
+</script>
+</body>
+</html>
